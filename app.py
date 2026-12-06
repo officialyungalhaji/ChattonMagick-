@@ -141,6 +141,9 @@ def chat(uid):
 def profile():
     if 'user' not in session: return redirect('/')
     u=db().execute("SELECT * FROM users WHERE id=?",(session['user'],)).fetchone()
+    if not u:
+        session.clear()
+        return redirect("/login")
     if request.method=='POST':
         f=request.files.get('pic'); pic=u['pic'] or ''
         if f and f.filename:
