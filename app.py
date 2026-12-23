@@ -2,6 +2,24 @@ from flask import Flask, request, redirect, session, g
 import sqlite3, os, shutil, datetime
 app = Flask(__name__)
 app.secret_key = "chattonmagick123"
+from datetime import timedelta
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=365)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+@app.before_request
+def _remember_last_page_and_keep_logged_in():
+    from flask import request, session, redirect
+    if "user" in session:
+        session.permanent = True
+        path = request.path or "/"
+        if path not in ("/", "/login", "/register", "/logout", "/static") and not path.startswith("/static"):
+            session["last_page"] = path
+    if request.path == "/" and "user" in session:
+        last = session.get("last_page")
+        if last and last != "/":
+            return redirect(last)
+
 os.makedirs("static/uploads", exist_ok=True)
 os.makedirs("static/avatars", exist_ok=True)
 os.makedirs("backups", exist_ok=True)
