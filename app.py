@@ -569,3 +569,25 @@ def media_chat():
 
 if __name__=='__main__':
     app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
+
+
+# --- PWA_INJECT: installable app, add-only ---
+@app.route("/manifest.json")
+def pwa_manifest():
+    return {"name": "ChattonMagick", "short_name": "Chatton", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#6f00ff", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}]}, 200, {"Content-Type": "application/manifest+json"}
+@app.route("/sw.js")
+def pwa_sw():
+    js = "self.addEventListener('install',e=>{self.skipWaiting()});self.addEventListener('activate',e=>{self.clients.claim()});self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))})"
+    return js, 200, {"Content-Type": "application/javascript"}
+@app.after_request
+def pwa_inject(resp):
+    try:
+        ct = resp.headers.get("Content-Type", "")
+        if "text/html" in ct and resp.status_code == 200:
+            body = resp.get_data()
+            if b"PWA_INJECT" not in body and b"</head>" in body:
+                tags = b'<!-- PWA_INJECT --><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#6f00ff"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="ChattonMagick"><link rel="apple-touch-icon" href="/static/icon-192.png"><link rel="icon" href="/static/icon-192.png"><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js").catch(()=>{})})}</script>'
+                resp.set_data(body.replace(b"</head>", tags + b"</head>", 1))
+    except Exception:
+        pass
+    return resp
