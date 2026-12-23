@@ -48,7 +48,7 @@ with app.app_context(): init()
 
 def avatar(pic, size=40):
     if pic:
-        return f"<img src='/static/uploads/{pic}' style='width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;vertical-align:middle'>"
+        return f"<img src='/static/uploads/{pic}' style='width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;vertical-align:middle' onerror='this.style.display=\"none\"'>"
     else:
         return f"<span style='display:inline-block;width:{size}px;height:{size}px;border-radius:50%;background:#1877F2;color:#fff;text-align:center;line-height:{size}px;font-weight:bold;vertical-align:middle'>?</span>"
 
@@ -273,7 +273,7 @@ def user_profile(username):
         return 'User not found', 404
     badge = '<span style="display:inline-block;background:#FFD700;color:#000;border-radius:50%;width:16px;height:16px;line-height:16px;text-align:center;font-size:11px;font-weight:bold;vertical-align:middle">\u2713</span>' if u['is_verified']==1 else ''
     posts = db().execute("SELECT * FROM posts WHERE user_id=? ORDER BY id DESC", (u['id'],)).fetchall()
-    posts_html = "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px'>" + ''.join(f"<div class='card' style='padding:0;overflow:hidden'><p style='padding:8px'>{p['caption']}</p>" + (f"<img class='post' style='width:100%;aspect-ratio:1/1;object-fit:cover;display:block' src='/static/uploads/{p['image']}'>" if p['image'] else '') + "</div>" for p in posts) + "</div>" or "<p style='color:#888;text-align:center'>No posts yet.</p>"
+    posts_html = "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px'>" + ''.join(f"<div class='card' style='padding:0;overflow:hidden'><p style='padding:8px'>{p['caption']}</p>" + (f"<img class='post' style='width:100%;aspect-ratio:1/1;object-fit:cover;display:block' src='/static/uploads/{p['image']}' onerror='this.style.display=\"none\"'>" if p['image'] else '') + "</div>" for p in posts) + "</div>" or "<p style='color:#888;text-align:center'>No posts yet.</p>"
     bio = u['bio'] or ''
     return '<div style="background:#000;color:#fff;min-height:100vh;padding:16px;font-family:sans-serif"><a href="/home" style="color:#fff">Back</a><div style="text-align:center">' + avatar(u['pic'],80) + '<h2>' + u['name'] + ' ' + badge + '</h2><p style="color:#888">@' + u['username'] + '</p><p style="color:#ccc">' + bio + '</p></div><h3>Posts</h3>' + posts_html + '</div>'
 # --- END ---
