@@ -1,7 +1,6 @@
 from flask import Flask, request, redirect, session, g
 import sqlite3, os, shutil, datetime
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024 * 1024  # 1GB upload limit
 app.secret_key = "chattonmagick123"
 from datetime import timedelta
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=365)
