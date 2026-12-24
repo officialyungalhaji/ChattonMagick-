@@ -2,24 +2,6 @@ from flask import Flask, request, redirect, session, g
 import sqlite3, os, shutil, datetime
 app = Flask(__name__)
 app.secret_key = "chattonmagick123"
-from datetime import timedelta
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=365)
-app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-
-@app.before_request
-def _remember_last_page_and_keep_logged_in():
-    from flask import request, session, redirect
-    if "user" in session:
-        session.permanent = True
-        path = request.path or "/"
-        if path not in ("/", "/login", "/register", "/logout", "/static") and not path.startswith("/static"):
-            session["last_page"] = path
-    if request.path == "/" and "user" in session:
-        last = session.get("last_page")
-        if last and last != "/":
-            return redirect(last)
-
 os.makedirs("static/uploads", exist_ok=True)
 os.makedirs("static/avatars", exist_ok=True)
 os.makedirs("backups", exist_ok=True)
@@ -48,7 +30,7 @@ with app.app_context(): init()
 
 def avatar(pic, size=40):
     if pic:
-        return f"<img src='/static/uploads/{pic}' style='width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;vertical-align:middle' onerror='this.style.display=\"none\"'>"
+        return f"<img src='/static/uploads/{pic}' style='width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;vertical-align:middle'>"
     else:
         return f"<span style='display:inline-block;width:{size}px;height:{size}px;border-radius:50%;background:#1877F2;color:#fff;text-align:center;line-height:{size}px;font-weight:bold;vertical-align:middle'>?</span>"
 
@@ -273,7 +255,7 @@ def user_profile(username):
         return 'User not found', 404
     badge = '<span style="display:inline-block;background:#FFD700;color:#000;border-radius:50%;width:16px;height:16px;line-height:16px;text-align:center;font-size:11px;font-weight:bold;vertical-align:middle">\u2713</span>' if u['is_verified']==1 else ''
     posts = db().execute("SELECT * FROM posts WHERE user_id=? ORDER BY id DESC", (u['id'],)).fetchall()
-    posts_html = "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px'>" + ''.join(f"<div class='card' style='padding:0;overflow:hidden'><p style='padding:8px'>{p['caption']}</p>" + (f"<img class='post' style='width:100%;aspect-ratio:1/1;object-fit:cover;display:block' src='/static/uploads/{p['image']}' onerror='this.style.display=\"none\"'>" if p['image'] else '') + "</div>" for p in posts) + "</div>" or "<p style='color:#888;text-align:center'>No posts yet.</p>"
+    posts_html = "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px'>" + ''.join(f"<div class='card' style='padding:0;overflow:hidden'><p style='padding:8px'>{p['caption']}</p>" + (f"<img class='post' style='width:100%;aspect-ratio:1/1;object-fit:cover;display:block' src='/static/uploads/{p['image']}'>" if p['image'] else '') + "</div>" for p in posts) + "</div>" or "<p style='color:#888;text-align:center'>No posts yet.</p>"
     bio = u['bio'] or ''
     return '<div style="background:#000;color:#fff;min-height:100vh;padding:16px;font-family:sans-serif"><a href="/home" style="color:#fff">Back</a><div style="text-align:center">' + avatar(u['pic'],80) + '<h2>' + u['name'] + ' ' + badge + '</h2><p style="color:#888">@' + u['username'] + '</p><p style="color:#ccc">' + bio + '</p></div><h3>Posts</h3>' + posts_html + '</div>'
 # --- END ---
@@ -567,27 +549,66 @@ def media_chat():
         html += '</p><hr>'
     return html
 
-if __name__=='__main__':
-    app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
+# --- MEDIA BUTTONS ON EVERY CHAT PAGE - ADDITIVE ONLY ---
+MEDIA_BAR = '''
+<div id="waBar" style="position:fixed;bottom:110px;left:8px;right:8px;display:flex;align-items:center;gap:6px;z-index:9999;">
+<div style="flex:1;display:flex;align-items:center;background:#202c33;border-radius:30px;padding:8px 10px;gap:8px;">
+<span style="font-size:22px;">😊</span>
+<input id="waInput" placeholder="Message" style="flex:1;background:transparent;border:none;outline:none;color:white;font-size:16px;" oninput="waCheck()">
+<span onclick="document.getElementById('waFile').click()" style="font-size:22px;cursor:pointer;">📎</span>
+<span onclick="document.getElementById('waCam').click()" style="font-size:22px;cursor:pointer;">📷</span>
+</div>
+<button id="waSendBtn" onclick="waSend()" style="width:48px;height:48px;min-width:48px;border-radius:50%;border:none;background:#00a884;color:white;font-size:22px;">🎤</button>
+</div>
+<form id="waForm" method="post" action="/media_chat" enctype="multipart/form-data" style="display:none;">
+<input type="file" id="waFile" name="file" accept="image/*,video/*,audio/*" onchange="document.getElementById('waForm').submit()">
+<input type="file" id="waCam" name="file" accept="image/*,video/*" capture="environment" onchange="document.getElementById('waForm').submit()">
+<input type="hidden" name="text" id="waTextHidden" value="">
+</form>
+<p id="voiceStatus" style="position:fixed;bottom:170px;left:0;right:0;text-align:center;z-index:9999;background:yellow;display:none;">Recording... tap green button again to stop & send</p>
+<script>
+let vRec, vChunks=[];
+function waCheck(){
+  let v = document.getElementById('waInput').value.trim();
+  document.getElementById('waSendBtn').innerText = v ? '➤' : '🎤';
+}
+async function waSend(){
+  let inp = document.getElementById('waInput');
+  let v = inp.value.trim();
+  if(v){
+    let fd = new FormData(); fd.append('text', v);
+    await fetch('/media_chat',{method:'POST',body:fd});
+    inp.value=''; waCheck(); location.reload(); return;
+  }
+  if(vRec && vRec.state=='recording'){ vRec.stop(); return; }
+  let s = await navigator.mediaDevices.getUserMedia({audio:true});
+  vRec = new MediaRecorder(s); vChunks=[];
+  vRec.ondataavailable = e => vChunks.push(e.data);
+  vRec.onstop = async () => {
+    let b = new Blob(vChunks,{type:'audio/webm'});
+    let fd = new FormData(); fd.append('file', b, 'voice.webm'); fd.append('text','Voice message');
+    await fetch('/media_chat',{method:'POST',body:fd});
+    document.getElementById('voiceStatus').style.display='none';
+    location.reload();
+  };
+  vRec.start();
+  document.getElementById('voiceStatus').style.display='block';
+}
+</script>
+'''
 
-
-# --- PWA_INJECT: installable app, add-only ---
-@app.route("/manifest.json")
-def pwa_manifest():
-    return {"name": "ChattonMagick", "short_name": "Chatton", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#6f00ff", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}]}, 200, {"Content-Type": "application/manifest+json"}
-@app.route("/sw.js")
-def pwa_sw():
-    js = "self.addEventListener('install',e=>{self.skipWaiting()});self.addEventListener('activate',e=>{self.clients.claim()});self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))})"
-    return js, 200, {"Content-Type": "application/javascript"}
 @app.after_request
-def pwa_inject(resp):
+def add_media_buttons_to_chat(response):
     try:
-        ct = resp.headers.get("Content-Type", "")
-        if "text/html" in ct and resp.status_code == 200:
-            body = resp.get_data()
-            if b"PWA_INJECT" not in body and b"</head>" in body:
-                tags = b'<!-- PWA_INJECT --><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#6f00ff"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="ChattonMagick"><link rel="apple-touch-icon" href="/static/icon-192.png"><link rel="icon" href="/static/icon-192.png"><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js").catch(()=>{})})}</script>'
-                resp.set_data(body.replace(b"</head>", tags + b"</head>", 1))
+        if response.content_type and 'text/html' in response.content_type:
+            path = request.path
+            if path.startswith('/chat') or path.startswith('/chats'):
+                data = response.get_data(as_text=True)
+                if 'mediaBar' not in data and '</body>' in data:
+                    data = data.replace('</body>', MEDIA_BAR + '</body>')
+                    response.set_data(data)
     except Exception:
         pass
-    return resp
+    return response
+if __name__=='__main__':
+    app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
